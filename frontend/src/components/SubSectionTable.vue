@@ -407,6 +407,7 @@ defineExpose<SectionExpose>({ errors, thisSection });
                                  :allow-empty="false"
                                  :append-to-body="true"
                                  :create-option="true"
+                                 :can-clear="false"
                                  @input="updateColumnName( $event, i)"
                                  @remove="updateColumnName( $event, i)" />
                     <button
