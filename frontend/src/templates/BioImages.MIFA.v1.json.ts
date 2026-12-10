@@ -47,6 +47,7 @@ export default {
         'title': 'Release Date',
         'icon': 'fa-calendar-alt',
         'display': 'required',
+        'disableOnPublic': true,
         'controlType': {
           'name': 'date',
           limitDatePast: 'P0D',

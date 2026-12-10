@@ -126,6 +126,10 @@ export namespace Template {
      * used to override readonly mode, e.g. on ArrayExpress, release date and publication should still be editable despite being readonly
      */
     overrideReadonly?: boolean;
+    /**
+     * used to disable a field when the submission is already public. Typically for release date
+     */
+    disableOnPublic?: boolean;
   }
 
 

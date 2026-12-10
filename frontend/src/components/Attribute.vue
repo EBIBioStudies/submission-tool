@@ -64,10 +64,11 @@ const deletableMultivaluedAttribute = computed(() =>
 
 const parentDisplayType = inject<Ref<Template.DisplayType>>('parentDisplayType');
 const isManagerUser = inject<Ref<boolean>>('isManagerUser');
+const isPublicSubmission = inject<Ref<boolean>>('isPublicSubmission');
 
 const display = computed(() => props?.fieldType?.display || (parentDisplayType?.value) || 'optional');
 
-const readonly = computed(() => (parentDisplayType?.value === 'readonly' && !props.fieldType?.overrideReadonly) || props.fieldType?.display === 'readonly');
+const readonly = computed(() => (parentDisplayType?.value === 'readonly' && !props.fieldType?.overrideReadonly) || props.fieldType?.display === 'readonly' || (props.fieldType?.disableOnPublic && isPublicSubmission.value ));
 const controlType = computed(() => props?.fieldType?.controlType);
 const minLength = computed(() => controlType.value?.minlength || 0);
 

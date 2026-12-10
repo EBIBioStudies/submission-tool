@@ -30,6 +30,7 @@ export default {
         'title': 'Release Date',
         'icon': 'fa-calendar-alt',
         'display': 'required',
+        'disableOnPublic': true,
         'overrideReadonly': true,
         'controlType': {
           'name': 'date',
