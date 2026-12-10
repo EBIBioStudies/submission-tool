@@ -14,11 +14,6 @@ export function utcDateString(value: string | number | Date | null | undefined):
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString().slice(0, 10);
 }
 
-export function hasReleaseDayPassed(value?: string | number, now = new Date()): boolean {
-  const releaseDay = utcDateString(value);
-  return releaseDay !== undefined && releaseDay < now.toISOString().slice(0, 10);
-}
-
 export function getDateRange(control?: Template.ControlType, now = new Date()) {
   const referenceDate = control?.dateReferencePoint === 'local' ? moment(now) : moment.utc(now);
   const limitPast = control?.limitDatePast ?? (control?.allowPast === false ? 'P0D' : undefined);

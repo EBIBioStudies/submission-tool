@@ -1,5 +1,6 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { h, inject } from 'vue';
 import { Offcanvas } from 'bootstrap';
 import axios from 'axios';
 import Edit from '@/Edit.vue';
@@ -31,7 +32,7 @@ afterEach(() => {
 async function mountDraft(releaseDate, submittedReleaseDate) {
   axios.get.mockResolvedValueOnce({
     data: {
-      newSubmission: !submittedReleaseDate,
+      newSubmission: submittedReleaseDate === undefined,
       content: {
         accno: accession,
         type: 'submission',
@@ -40,16 +41,54 @@ async function mountDraft(releaseDate, submittedReleaseDate) {
       },
     },
   });
-  if (submittedReleaseDate) {
+  if (submittedReleaseDate !== undefined) {
     axios.get.mockResolvedValueOnce({ data: [{ accno: accession, rtime: submittedReleaseDate }] });
   }
   wrapper = shallowMount(Edit, {
     props: { accession },
     attachTo: document.body,
-    global: { stubs: { RouterLink: true } },
+    global: {
+      stubs: {
+        RouterLink: true,
+        Submission: {
+          setup() {
+            const isPublicSubmission = inject('isPublicSubmission');
+            return () => h('output', { 'data-release-status': '' }, String(isPublicSubmission.value));
+          },
+        },
+      },
+    },
   });
   await flushPromises();
 }
+
+it.each(['2026-12-10T17:59:59Z', '2026-12-10T18:00:00Z'])('treats a same-day submitted release at %s as public', async (releaseTime) => {
+  await mountDraft('2027-01-01', releaseTime);
+
+  expect(axios.get).toHaveBeenCalledWith('/api/submissions', { params: { accNo: accession } });
+  expect(wrapper.get('[data-release-status]').text()).toBe('true');
+});
+
+it('uses the submitted time to transition to public while the editor is open', async () => {
+  await mountDraft('2026-12-09', '2026-12-10T18:00:01Z');
+  expect(wrapper.get('[data-release-status]').text()).toBe('false');
+
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(wrapper.get('[data-release-status]').text()).toBe('true');
+});
+
+it('keeps a new draft private and skips the submitted release lookup', async () => {
+  await mountDraft('2026-12-09');
+
+  expect(axios.get).toHaveBeenCalledOnce();
+  expect(wrapper.get('[data-release-status]').text()).toBe('false');
+});
+
+it.each([null, 'invalid timestamp'])('keeps the control editable when submitted rtime is %s', async (releaseTime) => {
+  await mountDraft('2026-12-09', releaseTime);
+
+  expect(wrapper.get('[data-release-status]').text()).toBe('false');
+});
 
 it.each(['2026-12-09', '2028-12-11'])('rejects an out-of-range draft release date (%s) on a previously submitted study', async (date) => {
   await mountDraft(date, '2027-01-01');

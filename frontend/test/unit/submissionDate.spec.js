@@ -1,17 +1,5 @@
 import { expect, it } from 'vitest';
-import { hasReleaseDayPassed, resolveSubmissionDates, SUBMISSION_DATE_VALUE } from '@/utils/submissionDate';
-
-it.each([
-  ['2026-12-09', true],
-  ['2026-12-10', false],
-  ['2026-12-11', false],
-  [SUBMISSION_DATE_VALUE, false],
-  ['invalid date', false],
-  [undefined, false],
-])('checks whether release date %s is before the current UTC day', (releaseDate, expected) => {
-  const now = new Date('2026-12-10T23:59:59Z');
-  expect(hasReleaseDayPassed(releaseDate, now)).toBe(expected);
-});
+import { resolveSubmissionDates, SUBMISSION_DATE_VALUE } from '@/utils/submissionDate';
 
 it('resolves submission dates throughout the payload and preserves specific dates', () => {
   const deferred = name => ({ name, value: SUBMISSION_DATE_VALUE });

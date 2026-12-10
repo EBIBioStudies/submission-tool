@@ -195,7 +195,7 @@ import { PageTab } from '@/models/PageTab.model.ts';
 import { Template } from '@/models/Template.model.ts';
 import { ControlError, SectionExpose } from '@/components/expose.model.ts';
 import { validateAgainstTemplate } from '@/utils/pageTabTemplateValidator.ts';
-import { getReleaseDateError, hasReleaseDayPassed, isDeferredDate, resolveSubmissionDates, utcDateString } from '@/utils/submissionDate';
+import { getReleaseDateError, isDeferredDate, resolveSubmissionDates, utcDateString } from '@/utils/submissionDate';
 
 
 const props = defineProps<{ accession: string }>();
@@ -274,9 +274,26 @@ const submitDraftPopUp = () => {
     showSubmitModal.value = true;
 };
 
-const publicSubmission = computed(() =>
-  isSubmittedSubmission.value && hasReleaseDayPassed(submittedReleaseTime.value),
-);
+const publicSubmission = ref(false);
+watch(submittedReleaseTime, (releaseTime, _, onCleanup) => {
+  publicSubmission.value = false;
+  if (releaseTime == null) return;
+
+  const releaseTimestamp = new Date(releaseTime).getTime();
+  if (!Number.isFinite(releaseTimestamp)) return;
+
+  let timeout: ReturnType<typeof setTimeout>;
+  const updatePublicStatus = () => {
+    const remaining = releaseTimestamp - Date.now();
+    publicSubmission.value = remaining <= 0;
+    if (remaining > 0) {
+      // Long embargoes can exceed the browser's maximum timeout.
+      timeout = setTimeout(updatePublicStatus, Math.min(remaining, 2_147_483_647));
+    }
+  };
+  updatePublicStatus();
+  onCleanup(() => clearTimeout(timeout));
+}, { flush: 'sync' });
 provide('isPublicSubmission', publicSubmission);
 
 
@@ -396,33 +413,41 @@ function deduplicateReleaseDate(submissionJson: PageTab.LocalSubmission) {
   submissionJson.section.attributes = keepFirst(submissionJson.section.attributes);
 }
 
-watchEffect(async () => {
-  if (props.accession) {
+watchEffect(async (onCleanup) => {
+  const accession = props.accession;
+  if (accession) {
+    let active = true;
+    onCleanup(() => { active = false; });
+    submittedReleaseTime.value = undefined;
+
     // load from existing data
     isLoading.value = true;
-    const response = await axios.get(`/api/submissions/drafts/${props.accession}`)
+    const response = await axios.get(`/api/submissions/drafts/${accession}`)
       .catch(err => console.error('Failed to load draft:', err));
+    if (!active) return;
     if (!response) {
       isLoading.value = false;
       return;
     }
-    const data = await response.data;
+    const data = response.data;
     const submissionJson = data?.content as PageTab.LocalSubmission;
     submissionJson['displayKey'] = data?.displayKey;
     submissionJson['newSubmission'] = data?.newSubmission;
-    isSubmittedSubmission.value = displayType?.value !== 'readonly' && !data?.newSubmission;
-    submittedReleaseTime.value = undefined;
+    isSubmittedSubmission.value = !data?.newSubmission;
     if (isSubmittedSubmission.value) {
       try {
-        const accno = submissionJson.accno || props.accession;
-        const { data: summaries } = await axios.get<{ accno: string; rtime?: string | number }[]>(
+        const accno = submissionJson.accno || accession;
+        const { data: summaries } = await axios.get<{ accno: string; displayAccNo?: string; rtime?: string | number }[]>(
           '/api/submissions', { params: { accNo: accno } },
         );
-        submittedReleaseTime.value = summaries.find(summary => summary.accno === accno)?.rtime;
+        if (!active) return;
+        submittedReleaseTime.value =
+          summaries.find(summary => summary.accno === accno || summary.displayAccNo === accno)?.rtime;
       } catch (error) {
         console.error('Failed to load the submitted release date:', error);
       }
     }
+    if (!active) return;
 
     collectionName.value = submissionJson.attributes?.find(
       (n) => n?.name?.toLowerCase() === 'attachto',
