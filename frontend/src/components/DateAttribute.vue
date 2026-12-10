@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import moment from 'moment';
-import momentDurationFormat from 'moment-duration-format';
 import DatePicker from 'vue-datepicker-next';
 import 'vue-datepicker-next/index.css';
 import type { Template } from '@/models/Template.model';
-import { isDeferredDate } from '@/utils/submissionDate';
-
-momentDurationFormat(moment);
+import { getDateRange, isDeferredDate } from '@/utils/submissionDate';
 
 const props = defineProps<{
   fieldName: string;
@@ -18,21 +15,11 @@ const props = defineProps<{
 
 const model = defineModel<string>();
 
-const insideDateRange = (date: Date): boolean => {
-  const { dateReferencePoint, limitDatePast, limitDateFuture } = props.controlType ?? {};
-  const referenceDate = dateReferencePoint === 'local' ? moment() : moment().utc(false);
-
-  const minDate = limitDatePast ? referenceDate.clone().subtract(moment.duration(limitDatePast)) : null;
-  const maxDate = limitDateFuture ? referenceDate.clone().add(moment.duration(limitDateFuture)) : null;
-
-  const dateM = moment(date);
-  if (minDate && maxDate) return dateM.isBetween(minDate, maxDate, 'day', '[]');
-  if (minDate) return dateM.isSameOrAfter(minDate, 'day');
-  if (maxDate) return dateM.isSameOrBefore(maxDate, 'day');
-  return true;
+const outsideDateRange = (date: Date): boolean => {
+  const { min, max } = getDateRange(props.controlType);
+  const day = moment(date).format('YYYY-MM-DD');
+  return !!((min && day < min) || (max && day > max));
 };
-
-const outsideDateRange = (date: Date) => !insideDateRange(date);
 
 const submissionDateHelp = computed(() =>
   `${props.fieldName} will be set to the date of submission.`,

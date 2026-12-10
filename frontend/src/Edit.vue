@@ -134,9 +134,10 @@
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
       </div>
       <div class="offcanvas-body">
-        <div v-if="validationErrors?.filter((e) => e.control.errors).length">
+        <div v-if="releaseDateError || validationErrors?.filter((e) => e.control.errors).length">
           <p>Please fix these errors before submitting.</p>
           <ul class="list-group">
+            <li v-if="releaseDateError" class="list-group-item">{{ releaseDateError }}</li>
             <template v-for="error in validationErrors">
               <li v-if="error?.control?.errors?.length" role="button" class="list-group-item list-group-item-action"
                   @click="expandAndFocus(error?.element)">
@@ -194,7 +195,7 @@ import { PageTab } from '@/models/PageTab.model.ts';
 import { Template } from '@/models/Template.model.ts';
 import { ControlError, SectionExpose } from '@/components/expose.model.ts';
 import { validateAgainstTemplate } from '@/utils/pageTabTemplateValidator.ts';
-import { hasReleaseDayPassed, resolveSubmissionDates } from '@/utils/submissionDate';
+import { getReleaseDateError, hasReleaseDayPassed, isDeferredDate, resolveSubmissionDates, utcDateString } from '@/utils/submissionDate';
 
 
 const props = defineProps<{ accession: string }>();
@@ -220,6 +221,8 @@ const isSubmittedSubmission = ref(true);
 const { enableSubmission } = useFeatureFlags();
 const showSubmitModal = ref(false);
 const showResubmitModal = ref(false);
+const submittedReleaseTime = ref<string | number>();
+const releaseDateError = ref<string>();
 isManagerUser.value = AuthService?.user?.value?.superuser == true;
 
 const submissionComponent = ref<UnwrapRef<SectionExpose>>();
@@ -233,26 +236,47 @@ const onSubmission = computed(() => ({
   ...template.value?.onSubmission,
 }));
 
+const findReleaseDate = (draft?: PageTab.Submission) =>
+  draft?.section.attributes?.find(attr => attr?.name === 'ReleaseDate') ??
+  draft?.attributes.find(attr => attr?.name === 'ReleaseDate');
+
+watch(() => findReleaseDate(submission.value)?.value, () => {
+  releaseDateError.value = undefined;
+});
+
+function validateReleaseDate(draft: PageTab.Submission, now: Date): boolean {
+  releaseDateError.value = undefined;
+  const releaseField = template.value?.sectionType.fieldTypes?.find(field => field.name === 'ReleaseDate');
+  if (releaseField?.controlType?.name !== 'date') return true;
+
+  const value = findReleaseDate(draft)?.value;
+  const date = value && !isDeferredDate(value) ? value : now.toISOString().slice(0, 10);
+  // A released study can be resubmitted with its existing release date.
+  if (publicSubmission.value && utcDateString(date) === utcDateString(submittedReleaseTime.value)) return true;
+
+  releaseDateError.value = getReleaseDateError(date, releaseField.controlType, now);
+  return releaseDateError.value === undefined;
+}
 
 const submitDraftPopUp = () => {
   hasValidated.value = true;
 
-  if (validationErrors.value.length) {
+  const releaseDateValid = !submission.value || validateReleaseDate(submission.value, new Date());
+  if (validationErrors.value.length || !releaseDateValid) {
     offCanvasErrors!.show();
     return;
   }
 
+  offCanvasErrors!.hide();
   if (isSubmittedSubmission.value)
     showResubmitModal.value = true;
   else
     showSubmitModal.value = true;
 };
 
-const publicSubmission = computed(() => {
-  if (!isSubmittedSubmission.value) return false;
-  const releaseAttr = submission.value?.attributes?.find(attr => attr?.name === 'ReleaseDate');
-  return hasReleaseDayPassed(releaseAttr?.value);
-});
+const publicSubmission = computed(() =>
+  isSubmittedSubmission.value && hasReleaseDayPassed(submittedReleaseTime.value),
+);
 provide('isPublicSubmission', publicSubmission);
 
 
@@ -291,8 +315,13 @@ const finalSubmitDraft = async (option?: string) => {
     await autosave;
     const draft = JSON.parse(updatedSubmission.value) as PageTab.LocalSubmission;
     syncReleaseDate(draft);
-    const submissionDate = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const submissionDate = now.toISOString().slice(0, 10);
     resolveSubmissionDates(draft, submissionDate, template.value?.sectionType);
+    if (!validateReleaseDate(draft, now)) {
+      offCanvasErrors!.show();
+      return;
+    }
     if (draft.newSubmission) {
       draft.section = cleanAndReorderSubsections(draft.section);
     }
@@ -382,6 +411,18 @@ watchEffect(async () => {
     submissionJson['displayKey'] = data?.displayKey;
     submissionJson['newSubmission'] = data?.newSubmission;
     isSubmittedSubmission.value = displayType?.value !== 'readonly' && !data?.newSubmission;
+    submittedReleaseTime.value = undefined;
+    if (isSubmittedSubmission.value) {
+      try {
+        const accno = submissionJson.accno || props.accession;
+        const { data: summaries } = await axios.get<{ accno: string; rtime?: string | number }[]>(
+          '/api/submissions', { params: { accNo: accno } },
+        );
+        submittedReleaseTime.value = summaries.find(summary => summary.accno === accno)?.rtime;
+      } catch (error) {
+        console.error('Failed to load the submitted release date:', error);
+      }
+    }
 
     collectionName.value = submissionJson.attributes?.find(
       (n) => n?.name?.toLowerCase() === 'attachto',

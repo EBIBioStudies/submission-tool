@@ -1,5 +1,6 @@
 import type { PageTab } from '@/models/PageTab.model';
 import type { Template } from '@/models/Template.model';
+import moment from 'moment';
 
 export const SUBMISSION_DATE_VALUE = '__submission_date__';
 
@@ -7,12 +8,40 @@ export function isDeferredDate(value: unknown): boolean {
   return value == null || value === SUBMISSION_DATE_VALUE || (typeof value === 'string' && !value.trim());
 }
 
-export function hasReleaseDayPassed(value?: string, now = new Date()): boolean {
-  if (!value || isDeferredDate(value)) return false;
+export function utcDateString(value: string | number | Date | null | undefined): string | undefined {
+  if (value == null) return;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString().slice(0, 10);
+}
 
-  const releaseDate = new Date(value);
-  const startOfToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return releaseDate.getTime() < startOfToday;
+export function hasReleaseDayPassed(value?: string | number, now = new Date()): boolean {
+  const releaseDay = utcDateString(value);
+  return releaseDay !== undefined && releaseDay < now.toISOString().slice(0, 10);
+}
+
+export function getDateRange(control?: Template.ControlType, now = new Date()) {
+  const referenceDate = control?.dateReferencePoint === 'local' ? moment(now) : moment.utc(now);
+  const limitPast = control?.limitDatePast ?? (control?.allowPast === false ? 'P0D' : undefined);
+  const min = limitPast
+    ? referenceDate.clone().subtract(moment.duration(limitPast)).format('YYYY-MM-DD')
+    : undefined;
+  const max = control?.limitDateFuture
+    ? referenceDate.clone().add(moment.duration(control.limitDateFuture)).format('YYYY-MM-DD')
+    : undefined;
+  return { min, max };
+}
+
+export function getReleaseDateError(value: string, control: Template.ControlType, now: Date) {
+  const parsedDate = moment.utc(value, moment.ISO_8601, true);
+  if (!parsedDate.isValid()) return 'Enter a valid release date.';
+
+  const date = parsedDate.format('YYYY-MM-DD');
+  const { min, max } = getDateRange(control, now);
+  if ((min && date < min) || (max && date > max)) {
+    if (min && max) return `Choose a release date between ${min} and ${max}, inclusive.`;
+    if (min) return `Choose a release date on or after ${min}.`;
+    return `Choose a release date on or before ${max}.`;
+  }
 }
 
 export function resolveSubmissionDates(

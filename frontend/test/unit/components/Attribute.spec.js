@@ -4,12 +4,12 @@ import { ref } from 'vue';
 import Attribute from '@/components/Attribute.vue';
 import { SUBMISSION_DATE_VALUE } from '@/utils/submissionDate';
 
-function mountDateAttribute(attribute, parentDisplayType = ref('optional')) {
+function mountDateAttribute(attribute, parentDisplayType = ref('optional'), dateLimits = {}) {
   return mount(Attribute, {
     props: {
       attribute,
       parent: [attribute],
-      fieldType: { name: 'ReleaseDate', display: 'required', controlType: { name: 'date' } },
+      fieldType: { name: 'ReleaseDate', display: 'required', controlType: { name: 'date', ...dateLimits } },
     },
     global: {
       directives: { tooltip: () => {} },
@@ -23,6 +23,17 @@ function mountDateAttribute(attribute, parentDisplayType = ref('optional')) {
     },
   });
 }
+
+it('rejects an out-of-range release date while editing', async () => {
+  const attribute = { name: 'ReleaseDate', value: '' };
+  const wrapper = mountDateAttribute(attribute, ref('optional'), { limitDatePast: 'P0D' });
+
+  await wrapper.get('.date-options-picker input').setValue('2000-01-01');
+
+  expect(attribute.value).toBe('');
+  expect(wrapper.text()).not.toContain('required');
+  wrapper.unmount();
+});
 
 it.each([undefined, null, '', '  ', SUBMISSION_DATE_VALUE])('can switch from a deferred date to a specific date (saved value %s)', async (value) => {
   const attribute = { name: 'ReleaseDate', value };
