@@ -53,6 +53,9 @@ export namespace Template {
     type?: 'section' | 'table';
 
     minlength?: number;
+    dateReferencePoint?: 'local' | 'utc';
+    limitDatePast?: string;
+    limitDateFuture?: string;
 
     /**
      * The OLS ontology id to search into if the control type is ontology

@@ -2,8 +2,7 @@
 import { computed, getCurrentInstance, inject, Ref, ref } from 'vue';
 import Multiselect from '@vueform/multiselect';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import DatePicker from 'vue-datepicker-next';
-import 'vue-datepicker-next/index.css';
+import DateAttribute from '@/components/DateAttribute.vue';
 import FileFolderSelectModal from '@/components/FileFolderSelectModal.vue';
 import Link from '@/components/Link.vue';
 import utils, { assertDefined } from '@/utils';
@@ -15,10 +14,6 @@ import { Template } from '@/models/Template.model.ts';
 import { isFile } from '@/templates/templates.ts';
 import { AttributeControlExpose, AttributeExpose } from '@/components/expose.model.ts';
 import Ontology from '@/components/Ontology.vue';
-import moment from 'moment';
-import momentDurationFormat from 'moment-duration-format';
-
-momentDurationFormat(moment);
 
 const hasValidated = inject<Ref<boolean>>('hasValidated');
 
@@ -42,6 +37,7 @@ const attributeId = 'attribute-' + getCurrentInstance()!.uid;
 const thisAttribute = ref<PageTab.BuildingSection>(props.attribute);
 const curRow = ref<PageTab.BuildingSection>(props.row!);
 const attributeControl = ref<AttributeControlExpose>();
+const dateControl = ref<InstanceType<typeof DateAttribute>>();
 
 const hasDisplayableValue = (attribute: Partial<PageTab.DetailedAttribute>) => {
   if (typeof attribute.value === 'string') return attribute.value.trim().length > 0;
@@ -68,7 +64,7 @@ const isPublicSubmission = inject<Ref<boolean>>('isPublicSubmission');
 
 const display = computed(() => props?.fieldType?.display || (parentDisplayType?.value) || 'optional');
 
-const readonly = computed(() => (parentDisplayType?.value === 'readonly' && !props.fieldType?.overrideReadonly) || props.fieldType?.display === 'readonly' || (props.fieldType?.disableOnPublic && isPublicSubmission.value ));
+const readonly = computed(() => (parentDisplayType?.value === 'readonly' && !props.fieldType?.overrideReadonly) || props.fieldType?.display === 'readonly' || (props.fieldType?.disableOnPublic && isPublicSubmission?.value ));
 const controlType = computed(() => props?.fieldType?.controlType);
 const minLength = computed(() => controlType.value?.minlength || 0);
 
@@ -139,24 +135,6 @@ const updateMultivaluedName = () => {
 };
 
 
-const insideDateRange = (date: Date): boolean => {
-  const referenceDate = controlType.value?.dateReferencePoint === 'local' ? moment() : moment().utc(false);
-
-  const limitPast = controlType.value?.limitDatePast ? moment.duration(controlType.value?.limitDatePast) : null;
-  const minDate = limitPast ? referenceDate.clone().subtract(limitPast) : null;
-
-  const limitFuture = controlType.value?.limitDateFuture ? moment.duration(controlType.value?.limitDateFuture): null;
-  const maxDate = limitFuture ? referenceDate.clone().add(limitFuture) : null;
-
-  const dateM = moment(date);
-  if (minDate && maxDate) return dateM.isBetween(minDate, maxDate, 'day', '[]');
-  if (minDate) return dateM.isSameOrAfter(minDate, 'day');
-  if (maxDate) return dateM.isSameOrBefore(maxDate, 'day');
-  return true;
-};
-
-const outsideDateRange = (date: Date) => !insideDateRange(date);
-
 const errors = computed(() => {
   const _errors: string[] = [];
 
@@ -182,6 +160,10 @@ const errors = computed(() => {
   } else if (['link', 'idlink'].includes(controlType.value?.name ?? '')) {
     if (display.value === 'required' && !thisAttribute.value.url?.trim()) {
       _errors.push('Link url required');
+    }
+  } else if (controlType.value?.name === 'date') {
+    if (display.value === 'required' && dateControl.value?.needsSpecificDate) {
+      _errors.push(`${thisAttribute.value.name} required`);
     }
   } else if (display.value === 'required' && props.fieldType?.name?.toLowerCase() !== 'file' && props.fieldType?.name?.toLowerCase() !== 'link' && (!thisAttribute.value?.value || !thisAttribute?.value?.value?.trim())) {
     if (!(thisMultiValuedAttribute?.value?.length > 0) && props.fieldType?.name?.toLowerCase() !== 'organisation' && props.fieldType?.name?.toLowerCase() !== 'file list')
@@ -227,7 +209,7 @@ const showHelp = () => {
 </script>
 
 <template>
-  <div class="input-group" :class="{'branch pt-2': !isTableAttribute}" :id="attributeId">
+  <div class="input-group" :class="{ 'attribute-row branch pt-2': !isTableAttribute }" :id="attributeId">
     <!--label-->
     <label class="input-group-text attribute" v-if="!isTableAttribute">
       <font-awesome-icon
@@ -318,7 +300,7 @@ const showHelp = () => {
       v-else-if="
       (fieldType?.controlType?.name === 'select' &&
         fieldType?.controlType?.multiple) ||
-      thisMultiValuedAttribute?.length > 1
+      (controlType?.name !== 'date' && thisMultiValuedAttribute?.length > 1)
     "
       v-model="thisMultiValuedAttribute"
       mode="tags"
@@ -358,17 +340,14 @@ const showHelp = () => {
     </Multiselect>
 
     <!--date-->
-    <datePicker
-      v-else-if="fieldType?.controlType?.name === 'date'"
-      class="form-control"
-      v-model:value="thisAttribute.value"
-      defaultValue="thisAttribute.value"
-      valueType="format"
-      placeholder="Select date"
-      format="YYYY-MM-DD"
+    <DateAttribute
+      v-else-if="controlType?.name === 'date'"
+      ref="dateControl"
+      v-model="thisAttribute.value"
+      :field-name="fieldType?.title || fieldType?.name || thisAttribute.name || 'Date'"
+      :control-type="controlType"
       :disabled="readonly && !isManagerUser"
-      :disabledDate="outsideDateRange"
-      :class="{'is-invalid':errors && hasValidated}"
+      :invalid="!!(errors && hasValidated)"
     />
 
     <!--file-->
@@ -464,8 +443,20 @@ const showHelp = () => {
 </template>
 
 <style>
-label.attribute {
-  min-width: 18em;
+.attribute-row {
+  container: attribute-row / inline-size;
+}
+
+.attribute-row > label.attribute {
+  width: 18rem;
+  min-width: 0;
+  white-space: normal;
+}
+
+@container attribute-row (width < calc(29.5rem + 6px)) {
+  .attribute-row > label.attribute {
+    flex: 1 0 calc(100% - 6px);
+  }
 }
 
 :root {

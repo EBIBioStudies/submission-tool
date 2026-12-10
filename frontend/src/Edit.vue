@@ -94,11 +94,11 @@
       <div class="col text-end pb-4">
 
         <font-awesome-icon v-if="isSaving" :icon="['far', 'floppy-disk']" beat-fade class="pe-2" />
-        <button :disabled="!enableSubmission" class="btn btn-primary btn-top-margin" type="button"
+        <button :disabled="!enableSubmission || isLoading || isSubmitting || success" class="btn btn-primary btn-top-margin" type="button"
                 @click="submitDraftPopUp()">Submit
         </button>
         <button v-if="isSubmittedSubmission && enableSubmission" class="btn btn-outline-danger ms-2 btn-top-margin"
-                type="button" @click="revertDraft()">Revert
+                type="button" :disabled="isSubmitting" @click="revertDraft()">Revert
         </button>
       </div>
     </div>
@@ -194,6 +194,7 @@ import { PageTab } from '@/models/PageTab.model.ts';
 import { Template } from '@/models/Template.model.ts';
 import { ControlError, SectionExpose } from '@/components/expose.model.ts';
 import { validateAgainstTemplate } from '@/utils/pageTabTemplateValidator.ts';
+import { hasReleaseDayPassed, resolveSubmissionDates } from '@/utils/submissionDate';
 
 
 const props = defineProps<{ accession: string }>();
@@ -205,6 +206,7 @@ const success = ref(false);
 const serverErrorMessage = ref('');
 const displayType = ref<Template.DisplayType>();
 const isLoading = ref(false);
+const isSubmitting = ref(false);
 const isManagerUser = ref(false);
 const collectionName = ref('');
 
@@ -247,17 +249,9 @@ const submitDraftPopUp = () => {
 };
 
 const publicSubmission = computed(() => {
-  if (!isSubmittedSubmission.value)
-    return false;
-  const releaseAttr = submission.value!.attributes?.find(attr => attr?.name === 'ReleaseDate');
-  if (!releaseAttr || !releaseAttr.value) return false;
-
-  const releaseDate = new Date(releaseAttr.value);
-  if (isNaN(releaseDate.getTime())) {
-    console.warn('Invalid release date:', releaseAttr.value);
-    return false;
-  }
-  return Date.now() > releaseDate.getTime();
+  if (!isSubmittedSubmission.value) return false;
+  const releaseAttr = submission.value?.attributes?.find(attr => attr?.name === 'ReleaseDate');
+  return hasReleaseDayPassed(releaseAttr?.value);
 });
 provide('isPublicSubmission', publicSubmission);
 
@@ -283,28 +277,34 @@ function collectMessages(node: MessageNode) {
 }
 
 const finalSubmitDraft = async (option?: string) => {
+  if (isSubmitting.value || !submission.value) return;
   showResubmitModal.value = false;
   showSubmitModal.value = false;
 
   offCanvasErrors!.hide();
   isLoading.value = true;
+  isSubmitting.value = true;
+  clearTimeout(pendingSave);
 
   try {
-    // 1. Clean and reorder the section in-place
-
-    if (submission.value!.newSubmission) {
-      submission.value!.section = cleanAndReorderSubsections(submission.value!.section);
+    // An earlier autosave must finish before writing the final draft.
+    await autosave;
+    const draft = JSON.parse(updatedSubmission.value) as PageTab.LocalSubmission;
+    syncReleaseDate(draft);
+    const submissionDate = new Date().toISOString().slice(0, 10);
+    resolveSubmissionDates(draft, submissionDate, template.value?.sectionType);
+    if (draft.newSubmission) {
+      draft.section = cleanAndReorderSubsections(draft.section);
     }
 
-    // 2. Save the updated draft synchronously
+    // Save the resolved dates before asking the server to submit the draft.
     await axios({
       url: `/api/submissions/drafts/${props.accession}`,
       headers: { 'content-type': 'application/json' },
       method: 'PUT',
-      data: JSON.stringify(submission.value),
+      data: JSON.stringify(draft),
     });
 
-    // 3. Submit the final version
     const headers = { 'Submission_Type': 'application/json' };
     const params = option === 'noFilesUpdated' ? { preferredSources: 'SUBMISSION' } : {};
 
@@ -317,6 +317,8 @@ const finalSubmitDraft = async (option?: string) => {
     if (response.status === 200) {
       success.value = true;
       displayType.value = 'readonly';
+      syncReleaseDate(submission.value);
+      resolveSubmissionDates(submission.value, submissionDate, template.value?.sectionType);
     } else {
       success.value = false;
     }
@@ -328,6 +330,8 @@ const finalSubmitDraft = async (option?: string) => {
       allMessages || error?.message || 'Unknown Error';
   } finally {
     isLoading.value = false;
+    isSubmitting.value = false;
+    isSaving.value = false;
   }
 };
 
@@ -454,44 +458,43 @@ const updatedSubmission = computed(() =>
   JSON.stringify(submission.value, null, 2),
 );
 
-let lastUpdated = Date.now();
 let pendingSave: ReturnType<typeof setTimeout>;
+let autosave = Promise.resolve();
 
-watch(updatedSubmission, async (json) => {
+function syncReleaseDate(draft: PageTab.Submission) {
+  const sectionDateAttr = draft.section?.attributes?.find(a => a.name === 'ReleaseDate');
+  const submissionDateIdx = draft.attributes.findIndex(a => a.name === 'ReleaseDate');
+
+  if (sectionDateAttr && submissionDateIdx !== -1) {
+    draft.attributes[submissionDateIdx] = { ...sectionDateAttr };
+  }
+}
+
+watch(updatedSubmission, (json) => {
   const draft = JSON.parse(json) as PageTab.Submission;
-  // Sync ReleaseDate from section to submission.attributes if both exist
-  const sectionDateAttr = draft?.section?.attributes?.find(a => a.name === 'ReleaseDate');
-  const submissionDateIdx = draft?.attributes.findIndex(a => a.name === 'ReleaseDate');
-
-  if (sectionDateAttr && sectionDateAttr.value && submissionDateIdx !== -1) {
-    draft.attributes[submissionDateIdx] = { ...sectionDateAttr };  // ensure latest value is copied
-  }
-
-
-  const delta = Date.now() - lastUpdated;
-  if (delta < 1000) {
-    clearTimeout(pendingSave);
-  }
-
-
-  pendingSave = setTimeout(async () => {
-    isSaving.value = true;
-
-    try {
-      await axios({
-        url: `/api/submissions/drafts/${props.accession}`,
-        headers: { 'content-type': 'application/json' },
-        method: 'PUT',
-        data: JSON.stringify(draft),
-      });
-    } catch (err) {
-      console.error('Draft save failed:', err);
-    } finally {
-      setTimeout( () => isSaving.value = false, 1000);
-    }
-  });
-  lastUpdated = Date.now();
+  syncReleaseDate(draft);
   document.getElementById('json')!.innerText = JSON.stringify(draft, null, 2);
+  if (isSubmitting.value || success.value) return;
+
+  clearTimeout(pendingSave);
+  pendingSave = setTimeout(() => {
+    autosave = autosave.then(async () => {
+      if (isSubmitting.value || success.value) return;
+      isSaving.value = true;
+      try {
+        await axios({
+          url: `/api/submissions/drafts/${props.accession}`,
+          headers: { 'content-type': 'application/json' },
+          method: 'PUT',
+          data: JSON.stringify(draft),
+        });
+      } catch (err) {
+        console.error('Draft save failed:', err);
+      } finally {
+        isSaving.value = false;
+      }
+    });
+  });
 });
 
 
