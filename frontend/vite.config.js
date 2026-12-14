@@ -50,6 +50,21 @@ export default defineConfig(({ mode }) => {
           target: "https://api.ror.org",
           changeOrigin: true,
           rewrite: (path) => path.replace('/biostudies/submissions/ror/organizations', '/v2/organizations')
+        },
+        '^/biostudies/submissions/ncbi/taxon-suggest/[^/?]+(?:\\?|$)': {
+          target: 'https://www.ncbi.nlm.nih.gov',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(
+            '/biostudies/submissions/ncbi/taxon-suggest/',
+            '/datasets/api/datasets/v2/taxonomy/taxon_suggest/'
+          ),
+          configure(proxy) {
+            proxy.on('proxyReq', (request) => {
+              request.removeHeader('cookie');
+              request.removeHeader('authorization');
+              request.removeHeader('x-session-token');
+            });
+          }
         }
       }
     }

@@ -82,47 +82,92 @@ const updateOptions = async (search: string): Promise<Option[]> => {
   const abortController = new AbortController();
   currentSearchAbortController = abortController;
 
-  try {
-    const result = await Ontology.OLS4.search({
-      search: search === '*' ? '' : search,
-      ontologyId: ontology.value?.map(s => s?.toLowerCase()),
-      size: controlType.value?.pageSize ?? 10,
-      page: nextPage,
-      hierarchicalAncestor: controlType.value?.allChildrenOf,
-      exactMatch: controlType.value?.exact,
-      includeObsoleteEntities: controlType.value?.obsoletes,
-      isDefiningOntology: controlType.value?.local,
-    }, abortController.signal, 1000);
-    if (currentSearchAbortController !== abortController) return allOptions.value;
+  if (ontology.value?.length === 1 && ontology.value[0]?.toLowerCase() === 'ncbitaxon') {
+    try {
+      const results = await Ontology.NCBI_Taxon.search({
+        taxon_query: search,
+        tax_rank_filter: 'higher_taxon',
+        taxon_resource_filter: 'TAXON_RESOURCE_FILTER_ALL'
+      }, abortController.signal, 1000);
+      if (currentSearchAbortController !== abortController) return allOptions.value;
 
-    const data = result.elements.map(e => ({
-        value: {
-          name: props.fieldType.name, value: e.label[0], valqual: [
-            { name: 'Ontology', value: e.ontologyId },
-            { name: 'TermId', value: e.shortForm },
-          ],
-        },
-        label: e.label[0],
-        definition: Ontology.OLS4.extractValue(e.definition?.[0] || ''),
-      }),
-    );
-    lastQuery = search;
-    page.value = nextPage;
-    olsUnavailable.value = false;
-    totalPage.value = result.totalPages;
-    // first page: default options first, then OLS results; later pages only append new OLS results
-    allOptions.value = nextPage > 0
-      ? mergeOptions(allOptions.value, data)
-      : mergeOptions(defaults, data);
-  } catch (error) {
-    if (axios.isCancel(error)) return allOptions.value;
+      const data = results
+        .map(e => ({
+          tax_id: e.tax_id,
+          label: e.common_name ? `${e.sci_name} (${e.common_name})` : e.sci_name,
+          definition: e.group_name ? `${e.rank?.toLowerCase()} of ${e.group_name}` : e.rank?.toLowerCase(),
+        }))
+        .map(e => ({
+          value: {
+            name: props.fieldType.name, value: e.label , valqual: [
+              { name: 'Ontology', value: 'NCBITaxon' },
+              { name: 'TermId', value: `NCBITaxon_${e.tax_id}`},
+            ],
+          },
+          label: e.label,
+          definition: e.definition,
+        }),
+      );
+      olsUnavailable.value = false;
+      lastQuery = search;
+      page.value = 0;
+      totalPage.value = 1;
+      allOptions.value = mergeOptions(defaults, data);
+    } catch (error) {
+      console.error(error);
+      if (axios.isCancel(error)) return allOptions.value;
 
-    olsUnavailable.value = true;
-    totalPage.value = 0;
-    allOptions.value = defaults;
-  } finally {
-    if (currentSearchAbortController === abortController) currentSearchAbortController = undefined;
+      olsUnavailable.value = true;
+      totalPage.value = 0;
+      allOptions.value = defaults;
+    } finally {
+      if (currentSearchAbortController === abortController) currentSearchAbortController = undefined;
+    }
+  } else {
+    try {
+
+      const result = await Ontology.OLS4.search({
+        search: search === '*' ? '' : search,
+        ontologyId: ontology.value?.map(s => s?.toLowerCase()),
+        size: controlType.value?.pageSize ?? 10,
+        page: nextPage,
+        hierarchicalAncestor: controlType.value?.allChildrenOf,
+        exactMatch: controlType.value?.exact,
+        includeObsoleteEntities: controlType.value?.obsoletes,
+        isDefiningOntology: controlType.value?.local,
+      }, abortController.signal, 1000);
+      if (currentSearchAbortController !== abortController) return allOptions.value;
+
+      const data = result.elements.map(e => ({
+          value: {
+            name: props.fieldType.name, value: e.label[0], valqual: [
+              { name: 'Ontology', value: e.ontologyId },
+              { name: 'TermId', value: e.shortForm },
+            ],
+          },
+          label: e.label[0],
+          definition: Ontology.OLS4.extractValue(e.definition?.[0] || ''),
+        }),
+      );
+      lastQuery = search;
+      page.value = nextPage;
+      olsUnavailable.value = false;
+      totalPage.value = result.totalPages;
+      // first page: default options first, then OLS results; later pages only append new OLS results
+      allOptions.value = nextPage > 0
+        ? mergeOptions(allOptions.value, data)
+        : mergeOptions(defaults, data);
+    } catch (error) {
+      if (axios.isCancel(error)) return allOptions.value;
+
+      olsUnavailable.value = true;
+      totalPage.value = 0;
+      allOptions.value = defaults;
+    } finally {
+      if (currentSearchAbortController === abortController) currentSearchAbortController = undefined;
+    }
   }
+
   return allOptions.value;
 };
 

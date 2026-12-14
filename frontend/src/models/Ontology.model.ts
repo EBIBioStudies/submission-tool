@@ -179,4 +179,45 @@ export namespace Ontology {
     };
 
   }
+
+  export namespace NCBI_Taxon {
+    export const URL = 'ncbi/taxon-suggest';
+
+    export type Query = {
+      /**
+       * Taxonomy ID or name (common or scientific) at any taxonomic rank
+       */
+      taxon_query: string,
+      /**
+       * Optionally return results for taxonomic ranks above species using higher_taxon
+       */
+      tax_rank_filter?: 'species' | 'higher_taxon',
+      /**
+       * Limit to taxonomy nodes with gene, genome or organelle data
+       */
+      taxon_resource_filter?: 'TAXON_RESOURCE_FILTER_ALL' | 'TAXON_RESOURCE_FILTER_GENOME' | 'TAXON_RESOURCE_FILTER_GENE' | 'TAXON_RESOURCE_FILTER_ORGANELLE'
+      exact_match?: boolean
+    }
+
+    export type Document = {
+      sci_name: string
+      tax_id: number
+      common_name: string
+      matched_term: string
+      rank: string
+      group_name: string
+    }
+
+    export type Results = {
+      sci_name_and_ids: Document[],
+    }
+
+    export const search = async ({ taxon_query, ...params }: Query, signal?: AbortSignal, timeout = 1000) => {
+      return axios.get<Results>(`${URL}/${encodeURIComponent(taxon_query)}`, {
+        params,
+        signal,
+        timeout,
+      }).then(res => res.data.sci_name_and_ids ?? []);
+    };
+  }
 }

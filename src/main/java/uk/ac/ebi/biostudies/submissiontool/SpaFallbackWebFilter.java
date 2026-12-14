@@ -50,6 +50,7 @@ public class SpaFallbackWebFilter implements WebFilter {
         path.equals("/biostudies/submissions/config") ||
         path.startsWith("/biostudies/submissions/filelist/") ||
         path.startsWith("/biostudies/submissions/ror/organizations") ||
+        path.startsWith("/biostudies/submissions/ncbi/taxon-suggest/") ||
         path.startsWith("/biostudies/submissions/assets/") ||
         path.startsWith("/biostudies/submissions/images/") ||
         path.equals("/biostudies/submissions/favicon.ico")) {
