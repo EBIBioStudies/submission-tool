@@ -47,7 +47,7 @@ defineEmits<{
 const componentInstance = getCurrentInstance();
 
 const attributesComponent = ref<UnwrapRef<SectionExpose> & ComponentPublicInstance>();
-const attributes = ref<HTMLDivElement>();
+const attributeContainer = ref<HTMLDivElement>();
 
 const subsectionsRef = ref<HTMLDivElement[]>();
 const sectionTablesRef = ref<HTMLDivElement[]>();
@@ -350,7 +350,7 @@ const addAttribute = async (name: string = '') => {
   attributesRefreshKey.value += 1;
   await nextTick();
   const added = [
-    ...attributes.value!.querySelectorAll<HTMLElement>('.attribute-name'), // TODO check is valid
+    ...attributeContainer.value!.querySelectorAll<HTMLElement>('.attribute-name'), // TODO check is valid
   ].pop()!;
   added.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
   added.focus();
@@ -366,7 +366,7 @@ const deleteAttribute = async (del: PageTab.IndexedTag[]) => {
   attributesRefreshKey.value += 1;
 };
 
-const createTag = (msg: Omit<PageTab.IndexedTag, 'index'>) => {
+const createTag = async (msg: Omit<PageTab.IndexedTag, 'index'>) => {
   if (parentDisplayType!.value === 'readonly' && !sectionType.value.overrideReadonly) return;
   const attributes = thisSection.value.attributes = thisSection.value.attributes || [];
 
@@ -408,6 +408,10 @@ const createTag = (msg: Omit<PageTab.IndexedTag, 'index'>) => {
     });
   }
   attributesRefreshKey.value += 1;
+  await nextTick();
+  const attribute = [...(attributeContainer.value?.querySelectorAll<HTMLElement>('[data-attribute-name]') ?? [])]
+    .find((element) => element.dataset.attributeName === msg.name);
+  attribute?.querySelector<HTMLInputElement>('.multiselect-tags-search')?.focus();
 };
 
 const rowsReordered = <T>(event: {
@@ -577,7 +581,7 @@ defineExpose<SectionExpose>({ errors, thisSection });
       <div :class="{ 'visually-hidden': isCollapsed }">
         <div class="has-child-section ms-4 slide-in">
           <!-- attributes (includes both regular attributes and annotations) -->
-          <div ref="attributes">
+          <div ref="attributeContainer">
             <Attributes :key="attributesRefreshKey"
                         ref="attributesComponent"
                         :attributes="section.attributes!"

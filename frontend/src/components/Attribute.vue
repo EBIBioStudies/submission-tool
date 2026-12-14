@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, inject, Ref, ref } from 'vue';
+import { computed, getCurrentInstance, inject, nextTick, Ref, ref } from 'vue';
 import Multiselect from '@vueform/multiselect';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import DateAttribute from '@/components/DateAttribute.vue';
@@ -38,6 +38,7 @@ const thisAttribute = ref<PageTab.BuildingSection>(props.attribute);
 const curRow = ref<PageTab.BuildingSection>(props.row!);
 const attributeControl = ref<AttributeControlExpose>();
 const dateControl = ref<InstanceType<typeof DateAttribute>>();
+const tagsControl = ref<InstanceType<typeof Multiselect>>();
 
 const hasDisplayableValue = (attribute: Partial<PageTab.DetailedAttribute>) => {
   if (typeof attribute.value === 'string') return attribute.value.trim().length > 0;
@@ -116,6 +117,8 @@ const onChangeSelect = (newValue: PageTab.DetailedAttribute, control: Multiselec
 const onCreateTag = (newTag: string | PageTab.Tag) => {
   const obj = { ...(typeof newTag === 'object' ? newTag : { value: newTag }), name: props.attribute.name! };
   emits('createTag', obj);
+  // Table cells can stay mounted when a tag is added.
+  if (tagsControl.value) nextTick(() => tagsControl.value?.focus());
   return false; // ignore the event, it will be rendered by the parent
 };
 
@@ -209,7 +212,8 @@ const showHelp = () => {
 </script>
 
 <template>
-  <div class="input-group" :class="{ 'attribute-row branch pt-2': !isTableAttribute }" :id="attributeId">
+  <div class="input-group" :class="{ 'attribute-row branch pt-2': !isTableAttribute }" :id="attributeId"
+       :data-attribute-name="attribute.name">
     <!--label-->
     <label class="input-group-text attribute" v-if="!isTableAttribute">
       <font-awesome-icon
@@ -302,6 +306,7 @@ const showHelp = () => {
         fieldType?.controlType?.multiple) ||
       (controlType?.name !== 'date' && thisMultiValuedAttribute?.length > 1)
     "
+      ref="tagsControl"
       v-model="thisMultiValuedAttribute"
       mode="tags"
       label="value"
@@ -311,8 +316,8 @@ const showHelp = () => {
       :allowAbsent="controlType?.enableValueAdd ?? true"
       :options="singleSelectValues"
       :can-clear="false"
+      :add-option-on="['enter', ',', ';']"
       noOptionsText="Type and press ↵ to add"
-      @create="onCreateTag"
       @deselect="onDeleteTag"
       @select="onCreateTag"
       :class="{'is-invalid':errors && hasValidated , 'form-control-sm':isTableAttribute}"

@@ -1,8 +1,48 @@
 import { mount } from '@vue/test-utils';
 import { expect, it } from 'vitest';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import Attribute from '@/components/Attribute.vue';
+import Section from '@/components/Section.vue';
 import { SUBMISSION_DATE_VALUE } from '@/utils/submissionDate';
+
+it('returns focus to the same multi-select after each new term', async () => {
+  const section = reactive({
+    type: 'Metadata',
+    attributes: [{ name: 'Category', value: '' }, { name: 'Keywords', value: '' }],
+  });
+  const wrapper = mount(Section, {
+    attachTo: document.body,
+    props: {
+      section,
+      sectionType: {
+        name: 'Metadata',
+        fieldTypes: ['Category', 'Keywords'].map(name => ({ name, controlType: { name: 'select', multiple: true } })),
+      },
+      depth: 0,
+    },
+    global: {
+      provide: { parentDisplayType: ref('optional') },
+      stubs: { FontAwesomeIcon: true },
+    },
+  });
+
+  try {
+    const keywordInput = () => wrapper.get('[data-attribute-name="Keywords"] .multiselect-tags-search');
+    keywordInput().element.focus();
+
+    for (const [term, key] of [['first term', 'Enter'], ['second term', ',']]) {
+      await keywordInput().setValue(term);
+      await keywordInput().trigger('keydown', { key });
+      expect(document.activeElement).toBe(keywordInput().element);
+      expect(keywordInput().element.value).toBe('');
+    }
+
+    expect(section.attributes.filter(attribute => attribute.name === 'Keywords').map(attribute => attribute.value))
+      .toEqual(['first term', 'second term']);
+  } finally {
+    wrapper.unmount();
+  }
+});
 
 function mountDateAttribute(attribute, parentDisplayType = ref('optional'), dateLimits = {}) {
   return mount(Attribute, {
