@@ -311,6 +311,7 @@ export default {
                 'http://edamontology.org/topic_3391', // OMICS
                 'http://edamontology.org/topic_3382', // IMAGING
                 'http://edamontology.org/topic_3070', // BIOLOGY
+                'http://edamontology.org/data_0006', // DATA
               ],
               multiple: true,
             }
@@ -382,6 +383,7 @@ export default {
                     'http://edamontology.org/topic_3391', // OMICS
                     'http://edamontology.org/topic_3382', // IMAGING
                     'http://edamontology.org/topic_3070', // BIOLOGY
+                    'http://edamontology.org/data_0006', // DATA
                   ],
                   multiple: false,
                 },
